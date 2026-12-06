@@ -244,14 +244,16 @@ function setSessionCookie(req, res, token, remember) {
 
 // Простая CSRF-защита для cookie-запросов: если пришёл Origin с чужим host —
 // отклоняем. Bearer-запросы (внешние приложения) пропускаем — заголовок
-// Authorization нельзя подделать кросс-сайтом.
+// Authorization нельзя подделать кросс-сайтом. Учитываем x-forwarded-host:
+// прокси может подменять Host, а Origin остаётся публичным.
 app.use('/api', (req, res, next) => {
   if (!['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method)) return next();
   if (req.headers.authorization) return next();
   const origin = req.headers.origin;
   if (!origin) return next();
+  const host = req.headers['x-forwarded-host'] || req.headers.host;
   try {
-    if (new URL(origin).host === req.headers.host) return next();
+    if (new URL(origin).host === host) return next();
   } catch { /* кривой Origin — отклоним */ }
   return res.status(403).json({ message: 'Запрос с чужого источника' });
 });
@@ -300,7 +302,22 @@ app.post('/api/login', (req, res) => {
   sessions[token] = { userId: user.id, createdAt: nowIso(), remember: !!remember };
   persistSessions();
   setSessionCookie(req, res, token, !!remember);
-  res.json({ user: publicUser(user), token, remember: !!remember, source: registry.source });
+
+  // Отдаём всё одним ответом: профиль, приложения и последний шаг.
+  // Клиент после ввода PIN не делает ни одного лишнего запроса —
+  // даже если куки/заголовки порежет прокси, человек попадёт на главную.
+  const mine = user.apps && user.apps.length
+    ? registry.apps.filter((a) => user.apps.includes(a.id))
+    : registry.apps;
+  const hub = progress[`${user.id}:_hub`];
+  res.json({
+    user: publicUser(user),
+    token,
+    remember: !!remember,
+    apps: mine,
+    lastApp: (hub && hub.data && hub.data.lastApp) || null,
+    source: registry.source,
+  });
 });
 
 app.post('/api/logout', (req, res) => {

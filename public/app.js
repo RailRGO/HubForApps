@@ -43,7 +43,12 @@ function esc(s) {
 async function api(path, { method = 'GET', body } = {}) {
   const headers = {};
   if (body) headers['Content-Type'] = 'application/json';
-  if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+  if (authToken) {
+    headers['Authorization'] = `Bearer ${authToken}`;
+    // Дублируем токен в query: некоторые прокси вырезают заголовки,
+    // а параметры запроса доходят всегда. Сервер принимает и то, и то.
+    path += (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(authToken);
+  }
   const res = await fetch(path, {
     method,
     headers,
@@ -308,16 +313,14 @@ async function submitPin() {
     });
     authToken = data.token || '';
     storage.set('hub_token', authToken);
-    state.me = data.user;
-    state.pin = '';
-    const appsRes = await api('/api/apps');
-    state.apps = appsRes.apps;
-    state.source = appsRes.source;
-    const meRes = await api('/api/me');
-    state.me.lastApp = meRes.lastApp;
+    // В ответе логина уже всё: профиль, приложения, последний шаг.
+    state.me = Object.assign({}, data.user, { lastApp: data.lastApp ?? null });
+    state.apps = data.apps || [];
+    state.source = data.source || '';
     state.screen = 'home';
     render();
   } catch (e) {
+    console.error('ошибка входа:', e.status, e.message, e.data);
     state.pin = '';
     updatePinDots();
     if (e.status === 429 || (e.data && e.data.retryAfter > 0)) {
@@ -325,7 +328,7 @@ async function submitPin() {
       render(); // перерисовать с заблокированными клавишами и таймером
       return;
     }
-    setPinError(e.message || 'Неверный PIN');
+    setPinError(e.status ? `${e.message} · код ${e.status}` : (e.message || 'Неверный PIN'));
     shakePinCard();
   }
 }
