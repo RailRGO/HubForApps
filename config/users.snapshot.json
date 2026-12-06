@@ -8,8 +8,8 @@
     { "id": "rezeda", "name": "Резеда", "emoji": "🌻", "color": "mint",   "pin": "6363", "role": "adult", "apps": [] }
   ],
   "apps": [
-    { "id": "spanish", "name": "Испанский · ruta.",  "description": "Твой языковой маршрут A1 — уроки, словарь и практика",        "emoji": "🌶️", "gradient": "violet", "mode": "link",  "url": "", "order": 1 },
-    { "id": "piano",   "name": "Пианино · ладно.",   "description": "Ноты, аккорды и первые песни — маленькие шаги к музыке",      "emoji": "🎹", "gradient": "sky",    "mode": "embed", "url": "", "order": 2 },
+    { "id": "spanish", "name": "Испанский · ruta.",  "description": "Твой языковой маршрут A1 — уроки, словарь и практика",        "emoji": "🌶️", "gradient": "violet", "mode": "link",  "url": "https://spanish.rail-77-2014.workers.dev/",      "order": 1 },
+    { "id": "piano",   "name": "Пианино · ладно.",   "description": "Ноты, аккорды и первые песни — маленькие шаги к музыке",      "emoji": "🎹", "gradient": "sky",    "mode": "embed", "url": "https://learningpiano.rail-77-2014.workers.dev/", "order": 2 },
     { "id": "english", "name": "Английский · скоро", "description": "Для Рузии — приложение в разработке",                         "emoji": "🔤", "gradient": "rose",   "mode": "soon",  "url": "", "order": 3 },
     { "id": "vocal",   "name": "Вокал · скоро",      "description": "Пение, слух и дыхание — в планах",                            "emoji": "🎤", "gradient": "amber",  "mode": "soon",  "url": "", "order": 4 }
   ]
