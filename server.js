@@ -225,11 +225,27 @@ function requireAuth(req, res, next) {
 
 function setSessionCookie(req, res, token, remember) {
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  let cookie = `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax`;
+  // В iframe-превью куки «сторонние»: нужен SameSite=None + Partitioned (CHIPS),
+  // иначе браузер их не сохранит. На обычном (http) домене хватает Lax.
+  let cookie = `${SESSION_COOKIE}=${token}; Path=/; HttpOnly`;
+  cookie += isHttps ? '; Secure; SameSite=None; Partitioned' : '; SameSite=Lax';
   if (remember) cookie += `; Max-Age=${REMEMBER_DAYS * 24 * 3600}`;
-  if (isHttps) cookie += '; Secure';
   res.setHeader('Set-Cookie', cookie);
 }
+
+// Простая CSRF-защита для cookie-запросов: если пришёл Origin с чужим host —
+// отклоняем. Bearer-запросы (внешние приложения) пропускаем — заголовок
+// Authorization нельзя подделать кросс-сайтом.
+app.use('/api', (req, res, next) => {
+  if (!['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method)) return next();
+  if (req.headers.authorization) return next();
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  try {
+    if (new URL(origin).host === req.headers.host) return next();
+  } catch { /* кривой Origin — отклоним */ }
+  return res.status(403).json({ message: 'Запрос с чужого источника' });
+});
 
 // ------------------------------------------------------------------- API ---
 
@@ -275,7 +291,7 @@ app.post('/api/login', (req, res) => {
   sessions[token] = { userId: user.id, createdAt: nowIso(), remember: !!remember };
   persistSessions();
   setSessionCookie(req, res, token, !!remember);
-  res.json({ user: publicUser(user), source: registry.source });
+  res.json({ user: publicUser(user), token, remember: !!remember, source: registry.source });
 });
 
 app.post('/api/logout', (req, res) => {

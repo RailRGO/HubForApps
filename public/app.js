@@ -12,12 +12,21 @@ let state = {
   apps: [],
   pinUser: null,
   pin: '',
-  pinError: '',
   remember: true,
   lockUntil: 0,
   embedApp: null,
   source: '',
 };
+
+// Токен — запасной канал авторизации для случаев, когда браузер не сохраняет
+// куки (например, превью в кросс-доменном iframe). Храним аккуратно: доступ к
+// localStorage может быть запрещён в сторонних фреймах.
+const storage = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
+let authToken = storage.get('hub_token') || '';
 
 let toastTimer = null;
 let shakeTimer = null;
@@ -32,9 +41,12 @@ function esc(s) {
 }
 
 async function api(path, { method = 'GET', body } = {}) {
+  const headers = {};
+  if (body) headers['Content-Type'] = 'application/json';
+  if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
   const res = await fetch(path, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers,
     body: body ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
   });
@@ -114,7 +126,7 @@ function pinHtml() {
       <h2>Привет, ${esc(u.name)}!</h2>
       <p class="sub">Введи свой PIN-код</p>
       <div class="pin-dots">${dots}</div>
-      <div class="pin-error">${esc(state.pinError)}${locked ? ` <span id="lockLabel"></span>` : ''}</div>
+      <div class="pin-error" aria-live="polite"></div>
       <div class="keypad">${keys}</div>
       <label class="remember">
         <input type="checkbox" data-action="toggle-remember" ${state.remember ? 'checked' : ''}>
@@ -205,24 +217,53 @@ function embedHtml() {
 }
 
 function render() {
+  clearInterval(lockInterval);
   switch (state.screen) {
-    case 'boot':  root.innerHTML = bootHtml(); break;
+    case 'boot':   root.innerHTML = bootHtml(); break;
     case 'select': root.innerHTML = selectHtml(); break;
     case 'pin':
       root.innerHTML = pinHtml();
-      clearInterval(lockInterval);
-      if (Date.now() < state.lockUntil) {
-        lockInterval = setInterval(() => {
-          const el = document.getElementById('lockLabel');
-          if (!el) { clearInterval(lockInterval); return; }
-          const left = Math.ceil((state.lockUntil - Date.now()) / 1000);
-          el.textContent = left > 0 ? `Подожди ${left} с…` : 'Можно пробовать снова!';
-        }, 500);
-      }
+      if (Date.now() < state.lockUntil) startLockCountdown();
       break;
     case 'home':  root.innerHTML = homeHtml(); break;
     case 'embed': root.innerHTML = embedHtml(); break;
   }
+}
+
+// Точечные обновления PIN-экрана — без перерисовки всего DOM,
+// чтобы не мигал скроллбар и не переигрывалась анимация.
+function updatePinDots() {
+  root.querySelectorAll('.pin-dots .dot').forEach((el, i) => {
+    el.classList.toggle('on', i < state.pin.length);
+  });
+}
+
+function setPinError(msg) {
+  const el = root.querySelector('.pin-error');
+  if (el) el.textContent = msg;
+}
+
+function shakePinCard() {
+  const card = root.querySelector('#pinCard');
+  if (!card) return;
+  card.classList.add('shake');
+  clearTimeout(shakeTimer);
+  shakeTimer = setTimeout(() => card.classList.remove('shake'), 450);
+}
+
+function startLockCountdown() {
+  lockInterval = setInterval(() => {
+    const left = Math.ceil((state.lockUntil - Date.now()) / 1000);
+    if (left <= 0) {
+      clearInterval(lockInterval);
+      state.lockUntil = 0;
+      setPinError('');
+      root.querySelectorAll('.key').forEach((k) => { k.disabled = false; });
+      return;
+    }
+    const el = root.querySelector('.pin-error');
+    if (el) el.textContent = `Подожди ${left} с…`;
+  }, 500);
 }
 
 // ------------------------------------------------------------- действия --
@@ -230,7 +271,6 @@ function render() {
 function goSelect() {
   state.screen = 'select';
   state.pin = '';
-  state.pinError = '';
   state.pinUser = null;
   state.embedApp = null;
   render();
@@ -241,7 +281,6 @@ function pickUser(id) {
   if (!u) return;
   state.pinUser = u;
   state.pin = '';
-  state.pinError = '';
   state.screen = 'pin';
   render();
 }
@@ -250,26 +289,27 @@ function pushDigit(d) {
   if (Date.now() < state.lockUntil) return;
   if (state.pin.length >= 4) return;
   state.pin += d;
-  state.pinError = '';
-  render();
+  setPinError('');
+  updatePinDots();
   if (state.pin.length === 4) submitPin();
 }
 
 function backspace() {
   if (!state.pin) return;
   state.pin = state.pin.slice(0, -1);
-  render();
+  updatePinDots();
 }
 
 async function submitPin() {
   try {
-    const { user } = await api('/api/login', {
+    const data = await api('/api/login', {
       method: 'POST',
       body: { userId: state.pinUser.id, pin: state.pin, remember: state.remember },
     });
-    state.me = user;
+    authToken = data.token || '';
+    storage.set('hub_token', authToken);
+    state.me = data.user;
     state.pin = '';
-    state.pinError = '';
     const appsRes = await api('/api/apps');
     state.apps = appsRes.apps;
     state.source = appsRes.source;
@@ -278,20 +318,15 @@ async function submitPin() {
     state.screen = 'home';
     render();
   } catch (e) {
+    state.pin = '';
+    updatePinDots();
     if (e.status === 429 || (e.data && e.data.retryAfter > 0)) {
       state.lockUntil = Date.now() + (e.data.retryAfter || 60) * 1000;
-      state.pinError = e.message;
-    } else {
-      state.pinError = e.message || 'Неверный PIN';
-      const card = document.getElementById('pinCard');
-      if (card) {
-        card.classList.add('shake');
-        clearTimeout(shakeTimer);
-        shakeTimer = setTimeout(() => card.classList.remove('shake'), 450);
-      }
+      render(); // перерисовать с заблокированными клавишами и таймером
+      return;
     }
-    state.pin = '';
-    render();
+    setPinError(e.message || 'Неверный PIN');
+    shakePinCard();
   }
 }
 
@@ -328,6 +363,8 @@ function openApp(id) {
 
 async function logout() {
   try { await api('/api/logout', { method: 'POST' }); } catch {}
+  authToken = '';
+  storage.del('hub_token');
   state.me = null;
   state.apps = [];
   state.embedApp = null;
@@ -343,8 +380,7 @@ async function logout() {
 root.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
   if (!el) return;
-  const action = el.dataset.action;
-  switch (action) {
+  switch (el.dataset.action) {
     case 'pick-user': pickUser(el.dataset.id); break;
     case 'back-to-select': goSelect(); break;
     case 'key':
@@ -378,7 +414,12 @@ document.addEventListener('keydown', (e) => {
     state.screen = 'home';
     render();
     return;
-  } catch { /* не вошёл — покажем выбор профиля */ }
+  } catch {
+    // куки нет/не сработала — если есть сохранённый токен, он уже в заголовке;
+    // иначе показываем выбор профиля
+    if (authToken) storage.del('hub_token');
+    authToken = '';
+  }
   try {
     state.users = (await api('/api/users')).users;
   } catch {
