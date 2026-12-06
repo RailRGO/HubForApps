@@ -1,0 +1,15 @@
+{
+  "name": "hubforapps",
+  "version": "1.0.0",
+  "description": "Семейный хаб приложений: единый вход по PIN, профили и прогресс на всех устройствах",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}

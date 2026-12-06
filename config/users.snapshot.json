@@ -1,0 +1,16 @@
+{
+  "_comment": "Захардкоченный снимок Google-таблицы «HubForApps — Пользователи». Сервер использует его, если живая синхронизация недоступна (нет доступа к таблице или нет интернета до Google). Обновляется вручную или через POST /api/sync + кэш data/registry.cache.json.",
+  "users": [
+    { "id": "rail",   "name": "Раиль",  "emoji": "🚀", "color": "violet", "pin": "2424", "role": "adult", "apps": [] },
+    { "id": "ruzia",  "name": "Рузия",  "emoji": "🌷", "color": "rose",   "pin": "3939", "role": "adult", "apps": [] },
+    { "id": "artur",  "name": "Артур",  "emoji": "⚽", "color": "sky",    "pin": "0707", "role": "child", "apps": [] },
+    { "id": "rolan",  "name": "Ролан",  "emoji": "🦊", "color": "amber",  "pin": "0606", "role": "child", "apps": [] },
+    { "id": "rezeda", "name": "Резеда", "emoji": "🌻", "color": "mint",   "pin": "6363", "role": "adult", "apps": [] }
+  ],
+  "apps": [
+    { "id": "spanish", "name": "Испанский · ruta.",  "description": "Твой языковой маршрут A1 — уроки, словарь и практика",        "emoji": "🌶️", "gradient": "violet", "mode": "link",  "url": "", "order": 1 },
+    { "id": "piano",   "name": "Пианино · ладно.",   "description": "Ноты, аккорды и первые песни — маленькие шаги к музыке",      "emoji": "🎹", "gradient": "sky",    "mode": "embed", "url": "", "order": 2 },
+    { "id": "english", "name": "Английский · скоро", "description": "Для Рузии — приложение в разработке",                         "emoji": "🔤", "gradient": "rose",   "mode": "soon",  "url": "", "order": 3 },
+    { "id": "vocal",   "name": "Вокал · скоро",      "description": "Пение, слух и дыхание — в планах",                            "emoji": "🎤", "gradient": "amber",  "mode": "soon",  "url": "", "order": 4 }
+  ]
+}
