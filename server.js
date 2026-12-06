@@ -193,6 +193,15 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 
+// HTML и ответы API не кэшируем — чтобы правки сразу были видны в превью
+// и браузер не держал старую страницу.
+app.use((req, res, next) => {
+  if (req.path === '/' || req.path.endsWith('.html') || req.path.startsWith('/api')) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
+  next();
+});
+
 function publicUser(u) {
   return { id: u.id, name: u.name, emoji: u.emoji, color: u.color, role: u.role, apps: u.apps || [] };
 }

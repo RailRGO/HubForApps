@@ -19,6 +19,12 @@ html, body {
   min-height: 100%;
 }
 
+/* резервируем место под скроллбар — он больше не «мигает» */
+html { scrollbar-gutter: stable; }
+@supports not (scrollbar-gutter: stable) {
+  html { overflow-y: scroll; }
+}
+
 body {
   font-family: 'Nunito', 'Segoe UI', system-ui, sans-serif;
   color: var(--ink);
