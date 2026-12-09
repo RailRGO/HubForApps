@@ -196,8 +196,15 @@ function homeHtml() {
 
 function embedHtml() {
   const a = state.embedApp;
-  const content = a.url
-    ? `<iframe class="app-frame" src="${esc(a.url)}" allow="autoplay; fullscreen; midi; microphone; camera" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>`
+  let src = a.url || '';
+  // Встроенное приложение — на другом домене, куки хаба ему не видны,
+  // поэтому передаём личность так же, как для link-приложений.
+  if (src && authToken && state.me) {
+    const sep = src.includes('?') ? '&' : '?';
+    src += `${sep}hub_user=${encodeURIComponent(state.me.id)}&hub_token=${encodeURIComponent(authToken)}`;
+  }
+  const content = src
+    ? `<iframe class="app-frame" src="${esc(src)}" allow="autoplay; fullscreen; midi; microphone; camera" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>`
     : `<div class="app-frame placeholder glass">
          <div class="ph-emoji">🔌</div>
          <h2>«${esc(a.name)}» пока не подключён</h2>
@@ -411,8 +418,11 @@ document.addEventListener('keydown', (e) => {
 
 (async function boot() {
   try {
-    const { user, lastApp } = await api('/api/me');
-    state.me = Object.assign(user, { lastApp });
+    const me = await api('/api/me');
+    // Если сессия живёт в куках — сервер обменяет её на токен: он нужен
+    // встроенным приложениям (iframe) и внешним вкладкам.
+    if (me.token) { authToken = me.token; storage.set('hub_token', authToken); }
+    state.me = Object.assign(me.user, { lastApp: me.lastApp });
     await loadAppsAndMe();
     state.screen = 'home';
     render();

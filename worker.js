@@ -136,6 +136,29 @@ function getToken(request, url) {
   return null;
 }
 
+/** Откуда пришёл токен: важно для /api/me (куки-сессию можно обменять на токен). */
+function getTokenWithSource(request, url) {
+  const auth = request.headers.get('Authorization');
+  if (auth && auth.startsWith('Bearer ')) return { token: auth.slice(7), via: 'bearer' };
+  const t = url.searchParams.get('token');
+  if (t) return { token: t, via: 'query' };
+  const token = getToken(request, url);
+  return token ? { token, via: 'cookie' } : null;
+}
+
+/** CORS для приложений семьи на других доменах (workers.dev и т.п.). */
+function corsHeaders(request) {
+  const origin = request.headers.get('Origin');
+  if (!origin) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+
 function isSecure(request, url) {
   return url.protocol === 'https:' || String(request.headers.get('x-forwarded-proto') || '').includes('https');
 }
@@ -162,10 +185,11 @@ async function fetchTab(sheetId, tab) {
   return rowsToObjects(parseCSV(t));
 }
 
-/** Лёгкая CSRF-защита для cookie-запросов; Bearer-запросы не трогаем. */
-function checkCsrf(request) {
+/** Лёгкая CSRF-защита для cookie-запросов; токен-запросы (Bearer/query) не трогаем. */
+function checkCsrf(request, url) {
   if (!['POST', 'PUT', 'DELETE', 'PATCH'].includes(request.method)) return true;
   if (request.headers.get('Authorization')) return true;
+  if (url && url.searchParams.get('token')) return true; // sendBeacon не умеет заголовки
   const origin = request.headers.get('Origin');
   if (!origin) return true;
   try {
@@ -258,14 +282,14 @@ export class Hub extends DurableObject {
   }
 
   async auth(request, url) {
-    const token = getToken(request, url);
-    if (!token) return null;
-    const sess = await this.jget('sess:' + token);
+    const src = getTokenWithSource(request, url);
+    if (!src || !src.token) return null;
+    const sess = await this.jget('sess:' + src.token);
     if (!sess) return null;
     const reg = await this.registry(this.env);
     const user = reg.users.find((u) => u.id === sess.userId);
     if (!user) return null;
-    return { token, user, reg };
+    return { token: src.token, via: src.via, user, reg };
   }
 
   async login(request, env, url) {
@@ -327,7 +351,7 @@ export class Hub extends DurableObject {
     }
 
     try {
-      if (!checkCsrf(request)) return json({ message: 'Запрос с чужого источника' }, 403);
+      if (!checkCsrf(request, url)) return json({ message: 'Запрос с чужого источника' }, 403);
 
       if (path === '/api/health' && request.method === 'GET') {
         const reg = await this.registry(env);
@@ -359,6 +383,9 @@ export class Hub extends DurableObject {
           user: publicUser(user),
           lastApp: (hub && hub.data && hub.data.lastApp) || null,
           source: reg.source,
+          // Куки-сессию (тот же origin) можно обменять на токен — его забирает
+          // hub-client.js для встроенных приложений и внешних вкладок.
+          ...(ctx.via === 'cookie' ? { token } : {}),
         });
       }
 
@@ -383,7 +410,7 @@ export class Hub extends DurableObject {
           const e = await this.jget(`prog:${user.id}:${appId}`);
           return json({ data: e ? e.data : null });
         }
-        if (request.method === 'PUT') {
+        if (request.method === 'PUT' || request.method === 'POST') { // POST — для navigator.sendBeacon
           const body = await readJson(request);
           const d = body && body.data;
           if (typeof d !== 'object' || d === null || Array.isArray(d)) {
@@ -434,8 +461,15 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname.startsWith('/api/')) {
-        if (!env.HUB) return json({ message: 'Durable Object не привязан' }, 500);
-        return await hubFetch(env, request);
+        const cors = corsHeaders(request);
+        // Preflight от приложений на других доменах (испанский, пианино, …)
+        if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+        if (!env.HUB) return json({ message: 'Durable Object не привязан' }, 500, cors);
+        const resp = await hubFetch(env, request);
+        // Заголовки DO-ответа иммутабельны — собираем новый Response с CORS.
+        const h = new Headers(resp.headers);
+        for (const [k, v] of Object.entries(cors)) h.set(k, v);
+        return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers: h });
       }
       if (env.ASSETS) return env.ASSETS.fetch(request);
       return text('Статика не настроена: в wrangler.toml должен быть блок [assets]', 500);
