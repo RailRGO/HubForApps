@@ -1,0 +1,18 @@
+{
+  "name": "hubforapps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Семейный хаб приложений (Cloudflare Workers + Durable Object SQLite)",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --ip 0.0.0.0",
+    "start": "wrangler dev --ip 0.0.0.0",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

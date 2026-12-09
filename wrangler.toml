@@ -1,0 +1,27 @@
+name = "hubforapps"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+SPREADSHEET_ID = "1Ulc2RdpUxWhP0ViBIbSLZMqKEWfbpehADUYZIe0lVAA"
+SALT = "hub-family-salt-v1"
+
+# Состояние (сессии, PIN-попытки, прогресс, кэш таблицы) — в Durable Object
+# с SQLite. Создаётся при деплое автоматически, вручную ничего делать не нужно.
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
+
+# Статика хаба: public/ + SPA-фолбэк, API всегда уходит в воркер.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[triggers]
+crons = ["*/5 * * * *"]
